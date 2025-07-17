@@ -17,7 +17,7 @@ use piece::Piece;
 const WIDTH: usize = 10;
 const HEIGHT: usize = 20;
 const rotate_interval: Duration = Duration::from_millis(300);
-const gravity_interval: Duration = Duration::from_millis(500);
+const gravity_interval: Duration = Duration::from_millis(400);
 
 
 
@@ -42,6 +42,13 @@ fn main() {
     loop{
 
         if Instant::now().duration_since(last_grav_update) >= gravity_interval{
+
+            if check_fail(&board){
+                println!("Game Over!");
+                disable_raw_mode().expect("Failed to disable raw mode");
+                break;
+            }
+
             if move_piece(&current_piece, 0, 1, &mut board){
                 current_piece.y += 1; // Move piece down
                 check_drop_on_board(&current_piece, &mut board);
@@ -339,4 +346,14 @@ fn check_drop_on_board(piece: &Piece, board: &mut [[i32; WIDTH]; HEIGHT]){
             }
         }
     }
+}
+
+fn check_fail(board: &[[i32; WIDTH]; HEIGHT]) -> bool{
+    for i in 0..WIDTH{
+        if board[0][i] != 0 && board[0][i] < 8{
+            return true;
+        }
+    }
+    return false;
+    /* `bool` value */
 }
