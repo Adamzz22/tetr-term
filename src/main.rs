@@ -5,7 +5,7 @@ use crossterm::{
     style::{Print,Stylize,PrintStyledContent, Color},
     ExecutableCommand,
 };
-use std::{io::{stdout, Write}, thread::sleep, usize};
+use std::{hint, io::{stdout, Write}, thread::sleep, usize};
 use std::time::{Duration, Instant};
 
 use rand::prelude::*;
@@ -18,6 +18,7 @@ const WIDTH: usize = 10;
 const HEIGHT: usize = 20;
 const rotate_interval: Duration = Duration::from_millis(300);
 const gravity_interval: Duration = Duration::from_millis(400);
+const move_interval: Duration = Duration::from_millis(30);
 
 
 
@@ -33,6 +34,8 @@ fn main() {
 
     let mut last_grav_update = Instant::now();
     let mut last_rotation_time = Instant::now();
+    let mut last_move_time = Instant::now();
+    let mut last_move_made = String::new();
 
     enable_raw_mode().expect("Failed to enable raw mode for keyboard input");
 
@@ -48,10 +51,17 @@ fn main() {
                 disable_raw_mode().expect("Failed to disable raw mode");
                 break;
             }
+            for i in 0..HEIGHT {
+                for j in 0..WIDTH {
+                    if board[i][j] == 57 {
+                        _log_to_file(&format!("Hint at ({}, {})", j, i));
+                    }
+                }
+            }
 
             if move_piece(&current_piece, 0, 1, &mut board){
                 current_piece.y += 1; // Move piece down
-                check_drop_on_board(&current_piece, &mut board);
+                add_hint(&current_piece, &mut board);
                 render_piece(&current_piece, &mut board);
                 draw_board(&mut board, &mut stdout);
 
@@ -59,9 +69,10 @@ fn main() {
                     convert_piece_to_static(&mut board); // Convert piece to static
                     current_piece = Piece::new(choose_random_piece()); // Create a new piece
                 }
-                    check_for_line_clears(&mut board);
+                    check_for_line_clears(&mut board,&mut stdout);
                     last_grav_update = Instant::now();
         }
+
 
 
         // keyboard input handling
@@ -69,28 +80,34 @@ fn main() {
             if let Event::Key(event) = read().expect("Failed to read keyboard input") {
                 match event.code {
                     KeyCode::Char('A') | KeyCode::Char('a') => {
+                        if Instant::now().duration_since(last_move_time) >= move_interval || last_move_made != "left" {
+                            // Move left
                         if move_piece(&current_piece, -1, 0, &mut board) {
                             current_piece.x -= 1; // Move piece left
-                            check_drop_on_board(&current_piece, &mut board);
+                            add_hint(&current_piece, &mut board);
                             render_piece(&current_piece, &mut board);
                             draw_board(&mut board, &mut stdout);
-                        //_log_to_file(&format!("Moved piece left to position ({}, {})", current_piece.x, current_piece.y));
                         }
-                        //_log_to_file(&format!("failed to Moved piece left to position ({}, {})", current_piece.x, current_piece.y));
+                        last_move_time = Instant::now();
+                        last_move_made = "left".to_string();
+                        } 
                     }
                     KeyCode::Char('D') | KeyCode::Char('d') => {
-                        // Move right
+                        if Instant::now().duration_since(last_move_time) >= move_interval || last_move_made != "right" {
                          if move_piece(&current_piece, 1, 0, &mut board) {
                             current_piece.x += 1; // Move piece left
-                            check_drop_on_board(&current_piece, &mut board);
+                            add_hint(&current_piece, &mut board);
                             render_piece(&current_piece, &mut board);
                             draw_board(&mut board, &mut stdout);
                         }
+                        last_move_made = "right".to_string();
+                        last_move_time = Instant::now();
+                    }
                     }
                     KeyCode::Char('S') | KeyCode::Char('s') => {
                         if move_piece(&current_piece, 0, 1, &mut board){
                             current_piece.y += 1; // Move piece down
-                            check_drop_on_board(&current_piece, &mut board);
+                            add_hint(&current_piece, &mut board);
                             render_piece(&current_piece, &mut board);
                             draw_board(&mut board, &mut stdout);
                         }
@@ -98,7 +115,7 @@ fn main() {
                     KeyCode::Char('E') | KeyCode::Char('e') => {
                         if Instant::now().duration_since(last_rotation_time) >= Duration::from_millis(200){
                             rotate_piece_clockwise(&mut current_piece, &mut board); 
-                            check_drop_on_board(&current_piece, &mut board);
+                            add_hint(&current_piece, &mut board);
                             render_piece(&current_piece, &mut board);
                             draw_board(&mut board, &mut stdout);
                             last_rotation_time = Instant::now();
@@ -107,11 +124,16 @@ fn main() {
                     KeyCode::Char('Q') | KeyCode::Char('q') => {
                         if Instant::now().duration_since(last_rotation_time) >= Duration::from_millis(200) {
                             rotate_piece_counter_clockwise(&mut current_piece, &mut board);
-                            check_drop_on_board(&current_piece, &mut board);
+                            add_hint(&current_piece, &mut board);
                             render_piece(&current_piece, &mut board);
                             draw_board(&mut board, &mut stdout);
                             last_rotation_time = Instant::now();
                     }
+                    }
+                    KeyCode::Char(' ') => {
+                        current_piece.y += hard_drop(&current_piece, &mut board); // Hard drop
+                        render_piece(&current_piece, &mut board);
+                        draw_board(&mut board, &mut stdout);
                     }
                     KeyCode::Esc => break, // Quit game
                     _ => {}
@@ -206,7 +228,7 @@ fn render_piece(piece: &Piece, board: &mut [[i32; WIDTH]; HEIGHT]) {
     // clear old piece from the board 
     for i in 0..HEIGHT {
         for j in 0..WIDTH {
-            if board[i][j] >= 8 && board[i][j] < 64 { // Check if the cell is part of the falling piece
+            if board[i][j] >= 8 && board[i][j] <= 56 { // Check if the cell is part of the falling piece
                 board[i][j] = 0;
             }
         }
@@ -240,7 +262,6 @@ fn move_piece(piece: &Piece,x_movement: isize,y_movement: isize,board: &[[i32; W
     for i in 0..4 {
         for j in 0..4 {
             if piece.shape[piece.orientation - 1 ][i][j] == 1 {
-                _log_to_file(&format!("Checking piece at ({}, {}) and orientation : {}", new_x + j, new_y + i,piece.orientation));
                 let board_x = new_x + j;
                 let board_y = new_y + i;
                 if board_y >= HEIGHT || board_x >= WIDTH || (board[board_y][board_x] != 0 && board[board_y][board_x] < 8) {
@@ -261,7 +282,7 @@ fn convert_piece_to_static(board: &mut [[i32; WIDTH]; HEIGHT]){
         }
     }
 }
-fn check_for_line_clears(board: &mut [[i32; WIDTH]; HEIGHT]){
+fn check_for_line_clears(board: &mut [[i32; WIDTH]; HEIGHT], stdout : &mut std::io::Stdout) {
     for i in (0..HEIGHT){
         if board[i].iter().all(|&x| x != 0 && x < 8) { // Check if the row is full of static pieces
             for j in 0..WIDTH {
@@ -314,9 +335,7 @@ fn _log_to_file(message: &str) {
     writeln!(file, "{}", message).expect("Failed to write to log file");
 }
 // sees where the pieces can drop for hard drops and outlines
-fn check_drop_on_board(piece: &Piece, board: &mut [[i32; WIDTH]; HEIGHT]){
-
-
+fn add_hint(piece: &Piece, board: &mut [[i32; WIDTH]; HEIGHT]){
     // remove old hint 
     for i in 0..HEIGHT {
         for j in 0..WIDTH {
@@ -355,5 +374,15 @@ fn check_fail(board: &[[i32; WIDTH]; HEIGHT]) -> bool{
         }
     }
     return false;
-    /* `bool` value */
+}
+
+fn hard_drop(piece: &Piece, board: &mut [[i32; WIDTH]; HEIGHT]) -> usize{
+    let mut drop_y = 0;
+    for i in 0..HEIGHT {
+        if !move_piece(piece, 0, i as isize, board) {
+            drop_y = i - 1; // Last valid position
+            break;
+        }
+    }
+    return drop_y
 }
