@@ -29,6 +29,8 @@ fn main() {
 
     let mut current_piece = Piece::new(choose_random_piece()); // Create a new piece
 
+    let mut held_piece: Option<Piece> = None; // Optional piece for holding
+
     let mut board = [[0; WIDTH]; HEIGHT];
 
 
@@ -37,10 +39,14 @@ fn main() {
     let mut last_move_time = Instant::now();
     let mut last_move_made = String::new();
 
+    let mut piece_swapped = false;
+
+    let mut score: usize = 0;
+
     enable_raw_mode().expect("Failed to enable raw mode for keyboard input");
 
     render_piece(&current_piece, &mut board);
-    draw_board(&board, &mut stdout);
+    draw_board(&board, &mut stdout,&score);
 
     loop{
 
@@ -51,25 +57,18 @@ fn main() {
                 disable_raw_mode().expect("Failed to disable raw mode");
                 break;
             }
-            for i in 0..HEIGHT {
-                for j in 0..WIDTH {
-                    if board[i][j] == 57 {
-                        _log_to_file(&format!("Hint at ({}, {})", j, i));
-                    }
-                }
-            }
-
             if move_piece(&current_piece, 0, 1, &mut board){
                 current_piece.y += 1; // Move piece down
                 add_hint(&current_piece, &mut board);
                 render_piece(&current_piece, &mut board);
-                draw_board(&mut board, &mut stdout);
+                draw_board(&mut board, &mut stdout,&score);
 
                 } else {
                     convert_piece_to_static(&mut board); // Convert piece to static
                     current_piece = Piece::new(choose_random_piece()); // Create a new piece
+                    piece_swapped = false; 
                 }
-                    check_for_line_clears(&mut board,&mut stdout);
+                    check_for_line_clears(&mut board,&mut score);
                     last_grav_update = Instant::now();
         }
 
@@ -86,7 +85,7 @@ fn main() {
                             current_piece.x -= 1; // Move piece left
                             add_hint(&current_piece, &mut board);
                             render_piece(&current_piece, &mut board);
-                            draw_board(&mut board, &mut stdout);
+                            draw_board(&mut board, &mut stdout,&score);
                         }
                         last_move_time = Instant::now();
                         last_move_made = "left".to_string();
@@ -98,7 +97,7 @@ fn main() {
                             current_piece.x += 1; // Move piece left
                             add_hint(&current_piece, &mut board);
                             render_piece(&current_piece, &mut board);
-                            draw_board(&mut board, &mut stdout);
+                            draw_board(&mut board, &mut stdout,&score);
                         }
                         last_move_made = "right".to_string();
                         last_move_time = Instant::now();
@@ -109,7 +108,7 @@ fn main() {
                             current_piece.y += 1; // Move piece down
                             add_hint(&current_piece, &mut board);
                             render_piece(&current_piece, &mut board);
-                            draw_board(&mut board, &mut stdout);
+                            draw_board(&mut board, &mut stdout,&score);
                         }
                     }
                     KeyCode::Char('E') | KeyCode::Char('e') => {
@@ -117,7 +116,7 @@ fn main() {
                             rotate_piece_clockwise(&mut current_piece, &mut board); 
                             add_hint(&current_piece, &mut board);
                             render_piece(&current_piece, &mut board);
-                            draw_board(&mut board, &mut stdout);
+                            draw_board(&mut board, &mut stdout,&score);
                             last_rotation_time = Instant::now();
                     }
                 }
@@ -126,14 +125,34 @@ fn main() {
                             rotate_piece_counter_clockwise(&mut current_piece, &mut board);
                             add_hint(&current_piece, &mut board);
                             render_piece(&current_piece, &mut board);
-                            draw_board(&mut board, &mut stdout);
+                            draw_board(&mut board, &mut stdout,&score);
                             last_rotation_time = Instant::now();
                     }
                     }
                     KeyCode::Char(' ') => {
                         current_piece.y += hard_drop(&current_piece, &mut board); // Hard drop
                         render_piece(&current_piece, &mut board);
-                        draw_board(&mut board, &mut stdout);
+                        draw_board(&mut board, &mut stdout,&score);
+                    }
+                    KeyCode::Char('c') | KeyCode::Char('C') => {
+                        if piece_swapped {
+                            continue; // If piece was swapped, do nothing
+                        } else{
+                        match held_piece{
+                            Some(piece) => {
+                                // reset position
+                                current_piece.y = 0;
+                                current_piece.x = 4; 
+                                (current_piece, held_piece) = (piece, Some(current_piece));
+                                piece_swapped = true;
+                            }
+                            None => {
+                                held_piece = Some(current_piece.clone());
+                                current_piece = Piece::new(choose_random_piece()); 
+                                piece_swapped = true;
+                            }
+                        }
+                    }
                     }
                     KeyCode::Esc => break, // Quit game
                     _ => {}
@@ -144,8 +163,8 @@ fn main() {
 
     }
 
-
-
+    
+    
 }
 
 fn print_border_row(left: char, fill: char, right: char, width: usize) {
@@ -162,7 +181,7 @@ fn print_border_row(left: char, fill: char, right: char, width: usize) {
 
 
 
-fn draw_board(board: &[[i32; WIDTH]; HEIGHT],stdout: &mut std::io::Stdout) {
+fn draw_board(board: &[[i32; WIDTH]; HEIGHT],stdout: &mut std::io::Stdout,score: &usize) {
     // Clear terminal
     let _ = stdout.execute(Clear(ClearType::All));
 
@@ -215,11 +234,27 @@ fn draw_board(board: &[[i32; WIDTH]; HEIGHT],stdout: &mut std::io::Stdout) {
         }
 
         print!("|"); // Right border
+
     }
 
     // Draw bottom border
     stdout.execute(MoveTo(0, (HEIGHT + 1) as u16)).unwrap();
     print_border_row('+', '-', '+', WIDTH);
+
+    // show current score
+    // draw box around the score
+    stdout.execute(MoveTo(0, (HEIGHT + 3) as u16)).unwrap();
+    print_border_row('+', '-', '+', 10);
+    let _ = stdout.execute(MoveTo((WIDTH + 3) as u16, (HEIGHT + 2) as u16));
+    let _ = stdout.execute(Print(format!("score: {}",score))).unwrap();
+
+    // show held piece
+    stdout.execute(MoveTo(0, (HEIGHT + 5) as u16)).unwrap();
+    print_border_row('+', '-', '+', 10);
+    let _ = stdout.execute(MoveTo((WIDTH + 3) as u16, (HEIGHT + 4) as u16));
+    let _ = stdout.execute(Print("held piece: ")).unwrap();
+
+
 }
 
 
@@ -282,9 +317,12 @@ fn convert_piece_to_static(board: &mut [[i32; WIDTH]; HEIGHT]){
         }
     }
 }
-fn check_for_line_clears(board: &mut [[i32; WIDTH]; HEIGHT], stdout : &mut std::io::Stdout) {
+
+fn check_for_line_clears(board: &mut [[i32; WIDTH]; HEIGHT],score: &mut usize) {
+    let mut lines_cleared = 0;
     for i in (0..HEIGHT){
         if board[i].iter().all(|&x| x != 0 && x < 8) { // Check if the row is full of static pieces
+            lines_cleared += 1;
             for j in 0..WIDTH {
                 board[i][j] = 0; // Clear the row
             }
@@ -295,6 +333,13 @@ fn check_for_line_clears(board: &mut [[i32; WIDTH]; HEIGHT], stdout : &mut std::
             // Clear the top row
             board[0] = [0; WIDTH];
         }
+    }
+    match lines_cleared{
+        1 => *score += 40,
+        2 => *score += 100,
+        3 => *score += 300,
+        4 => *score += 1200,
+        _ => {}
     }
 }
 
