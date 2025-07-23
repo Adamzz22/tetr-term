@@ -248,11 +248,7 @@ fn draw_board(board: &[[i32; WIDTH]; HEIGHT],stdout: &mut std::io::Stdout,score:
     let _ = stdout.execute(MoveTo((WIDTH + 3) as u16, (HEIGHT + 2) as u16));
     let _ = stdout.execute(Print(format!("score: {}",score))).unwrap();
 
-    // show held piece
-    stdout.execute(MoveTo(0, (HEIGHT + 5) as u16)).unwrap();
-    print_border_row('+', '-', '+', 10);
-    let _ = stdout.execute(MoveTo((WIDTH + 3) as u16, (HEIGHT + 4) as u16));
-    let _ = stdout.execute(Print("held piece: ")).unwrap();
+    // show held piece TBD
 
 
 }
