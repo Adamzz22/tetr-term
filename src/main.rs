@@ -5,7 +5,7 @@ use crossterm::{
     style::{Print,Stylize,PrintStyledContent, Color},
     ExecutableCommand,
 };
-use std::{hint, io::{stdout, Write}, thread::sleep, usize};
+use std::io::stdout;
 use std::time::{Duration, Instant};
 
 use rand::prelude::*;
@@ -16,9 +16,9 @@ use piece::Piece;
 
 const WIDTH: usize = 10;
 const HEIGHT: usize = 20;
-const rotate_interval: Duration = Duration::from_millis(300);
+const rotate_interval: Duration = Duration::from_millis(100);
 const gravity_interval: Duration = Duration::from_millis(400);
-const move_interval: Duration = Duration::from_millis(30);
+const move_interval: Duration = Duration::from_millis(2);
 
 
 
@@ -27,7 +27,9 @@ fn main() {
 
     let mut stdout = stdout();
 
-    let mut current_piece = Piece::new(choose_random_piece()); // Create a new piece
+    let mut bag: Vec<char> = Vec::new();
+
+    let mut current_piece = Piece::new(&choose_random_piece(&mut bag)); // Create a new piece
 
     let mut board = [[0; WIDTH]; HEIGHT];
 
@@ -36,6 +38,9 @@ fn main() {
     let mut last_rotation_time = Instant::now();
     let mut last_move_time = Instant::now();
     let mut last_move_made = String::new();
+    
+
+    let mut saved_piece: Option<Piece> = None;
 
     enable_raw_mode().expect("Failed to enable raw mode for keyboard input");
 
@@ -67,7 +72,7 @@ fn main() {
 
                 } else {
                     convert_piece_to_static(&mut board); // Convert piece to static
-                    current_piece = Piece::new(choose_random_piece()); // Create a new piece
+                    current_piece = Piece::new(&choose_random_piece(&mut bag)); // Create a new piece
                 }
                     check_for_line_clears(&mut board,&mut stdout);
                     last_grav_update = Instant::now();
@@ -168,12 +173,12 @@ fn draw_board(board: &[[i32; WIDTH]; HEIGHT],stdout: &mut std::io::Stdout) {
 
     // Draw top border
     stdout.execute(MoveTo(0, 0)).unwrap();
-    print_border_row('+', '-', '+', WIDTH);
+    print_border_row('+', '-', '+', WIDTH * 3);
 
     // Draw grid with left/right borders
     for y in 0..HEIGHT {
         // Move to next row
-        stdout.execute(MoveTo(0, (y + 1) as u16)).unwrap();
+        stdout.execute(MoveTo(30, (y + 1) as u16)).unwrap();
         print!("|"); // Left border
 
         for x in 0..WIDTH {
@@ -219,7 +224,7 @@ fn draw_board(board: &[[i32; WIDTH]; HEIGHT],stdout: &mut std::io::Stdout) {
 
     // Draw bottom border
     stdout.execute(MoveTo(0, (HEIGHT + 1) as u16)).unwrap();
-    print_border_row('+', '-', '+', WIDTH);
+    print_border_row('+', '-', '+', WIDTH * 3);
 }
 
 
@@ -297,12 +302,19 @@ fn check_for_line_clears(board: &mut [[i32; WIDTH]; HEIGHT], stdout : &mut std::
         }
     }
 }
+// to prevent long streaks of no specific piece from popping up , I'll implement a bag system which
+// ensures that at least every piece shows up within 7 rounds
+fn choose_random_piece(bag: &mut Vec<char> ) -> String{
+   if bag.is_empty(){
+       *bag = ['I','O','T','L','J','S','Z'].to_vec();
+   }
 
-fn choose_random_piece() -> &'static str {
-   let options = ["I", "O", "T", "L", "J", "S", "Z"];
 
-   let mut rng = rand::thread_rng(); 
-   return options.choose(&mut rng).expect("Failed to choose a random piece");
+   let choice = rand::rng().gen_range(0..(bag.len()));
+
+   let piece = (bag.remove(choice)).to_string();
+
+   return piece 
 }
 
 fn rotate_piece_clockwise(piece: &mut Piece, &mut board: &mut [[i32; WIDTH]; HEIGHT]) {
@@ -384,5 +396,17 @@ fn hard_drop(piece: &Piece, board: &mut [[i32; WIDTH]; HEIGHT]) -> usize{
             break;
         }
     }
-    return drop_y
+    drop_y
 }
+fn hold_piece(current_piece: &mut Piece, board: &mut [[i32; WIDTH]; HEIGHT],hold_slot: &mut Option<Piece>,mut bag: &mut Vec<char>) {
+    if hold_slot.is_none() {
+        *hold_slot = Some(current_piece.clone());
+        *current_piece = Piece::new(&choose_random_piece(&mut bag));
+    } else {
+        // Take the hold_piece out, replacing it with current
+        let mut temp = hold_slot.take().unwrap();  // take() moves the value out safely
+        std::mem::swap(&mut temp, current_piece);  // swap the temp with current
+        *hold_slot = Some(temp);  // put temp back into hold
+    }
+}
+
